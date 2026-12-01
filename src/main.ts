@@ -1059,7 +1059,16 @@ setTimeout(() => void checkUpdate(true), 3000);
   syncMenus();
   if (settings.sidebar) toggleSidebar(true);
   const arg = await P.startupPath();
-  const path = arg ?? settings.last;
+  const path = arg ?? settings.last ?? (P.hostStore ? P.HOST_DEFAULT : null);
+  // Embedded in a host app: whatever ends up open is kept in the host's default workspace file.
+  const adoptHost = () => {
+    if (!P.hostStore || ws.path) return;
+    ws.path = P.HOST_DEFAULT;
+    settings.last = ws.path;
+    saveSettings();
+    void saveWorkspace(false);
+    updateTitle();
+  };
   try {
     if (path && (await P.pathExists(path))) {
       await loadText(await P.readText(path), path);
@@ -1076,6 +1085,7 @@ setTimeout(() => void checkUpdate(true), 3000);
         ws.dirty = true;
         updateTitle();
         toast('Recovered your unsaved workspace');
+        adoptHost();
         return;
       }
     }
@@ -1086,6 +1096,7 @@ setTimeout(() => void checkUpdate(true), 3000);
     editor.tab.blocks = newTab('x', SAMPLE).blocks;
     editor.renderTab();
   }
+  adoptHost();
 })();
 
 

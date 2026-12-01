@@ -5,6 +5,31 @@ export const isTauri = '__TAURI_INTERNALS__' in window;
 /** Android app (Capacitor WebView). Paths there look like `app:<relative path>` inside the app's private storage. */
 export const isAndroid = !!(window as any).Capacitor?.isNativePlatform?.();
 const isApp = (p: string) => p.startsWith('app:');
+
+/** Embedded in a host app (swarmroom loads promptpad with ?host=1): workspaces are real files the host
+ *  keeps on its disk, read and written through its HTTP API next to this page (api/file, api/sig).
+ *  Paths look like `host:<relative path>`. Every device using that host sees the same files, and the
+ *  usual change detection merges edits made on two devices at once. */
+export const hostStore = !isTauri && !isAndroid && new URLSearchParams(location.search).has('host');
+export const HOST_DEFAULT = 'host:workspace.' + 'ppad';
+const isHost = (p: string) => p.startsWith('host:');
+const hostUrl = (what: 'file' | 'sig', p: string) => `api/${what}?path=${encodeURIComponent(p.slice(5))}`;
+async function hostRead(path: string): Promise<string> {
+  const r = await fetch(hostUrl('file', path), { cache: 'no-store' });
+  if (!r.ok) throw new Error(`host: ${r.status} ${await r.text()}`);
+  return r.text();
+}
+async function hostWrite(path: string, text: string): Promise<string> {
+  const r = await fetch(hostUrl('file', path), { method: 'PUT', body: text });
+  if (!r.ok) throw new Error(`host: ${r.status} ${await r.text()}`);
+  return r.text();
+}
+async function hostSig(path: string): Promise<string | null> {
+  try {
+    const r = await fetch(hostUrl('sig', path), { cache: 'no-store' });
+    return r.ok ? (await r.text()) || null : null;
+  } catch { return null; }
+}
 const appRel = (p: string) => p.slice(4);
 
 async function fsApi() { return (await import('@capacitor/filesystem')); }
@@ -75,6 +100,15 @@ export async function openFile(kind: 'workspace' | 'markdown'): Promise<Opened |
     await appWrite(path, r.text);
     return { path, name: r.name, text: r.text };
   }
+  if (hostStore) {
+    // Upload a file from this device into the host's storage and work on that copy.
+    const r = await pickViaInput(kind === 'workspace' ? '.' + WS_EXT : '.md,.markdown,.txt');
+    if (!r) return null;
+    if (kind !== 'workspace') return { path: null, name: r.name, text: r.text };
+    const path = 'host:docs/' + r.name.replace(/[^A-Za-z0-9._ -]+/g, '_');
+    await hostWrite(path, r.text);
+    return { path, name: r.name, text: r.text };
+  }
   const w = window as any;
   if (w.showOpenFilePicker) {
     try {
@@ -93,6 +127,7 @@ export async function openFile(kind: 'workspace' | 'markdown'): Promise<Opened |
 export async function readText(path: string): Promise<string> {
   if (isTauri) return invoke<string>('read_text', { path });
   if (isApp(path)) return appRead(path);
+  if (isHost(path)) return hostRead(path);
   const h = handles.get(path);
   if (!h) throw new Error('no file handle for ' + path);
   return (await h.getFile()).text();
@@ -103,6 +138,7 @@ export async function fileSig(path: string): Promise<string | null> {
   try {
     if (isTauri) return (await invoke<string | null>('file_sig', { path })) ?? null;
     if (isApp(path)) return appSig(path);
+    if (isHost(path)) return hostSig(path);
     const h = handles.get(path);
     if (!h) return null;
     const f = await h.getFile();
@@ -115,6 +151,7 @@ export async function fileSig(path: string): Promise<string | null> {
 export async function writeKnown(path: string, text: string): Promise<string | null> {
   if (isTauri) return invoke<string>('write_text', { path, text });
   if (isApp(path)) return appWrite(path, text);
+  if (isHost(path)) return hostWrite(path, text);
   const h = handles.get(path);
   if (!h) return null;
   const w = await h.createWritable();
@@ -147,6 +184,13 @@ export async function saveAs(defaultName: string, text: string, kind: 'workspace
     try { await Share.share({ title: defaultName, files: [f.uri] }); } catch { return null; }
     return defaultName;
   }
+  if (hostStore && kind === 'workspace') {
+    const name = window.prompt('File name', defaultName);
+    if (!name) return null;
+    const path = 'host:docs/' + (name.toLowerCase().endsWith('.' + WS_EXT) ? name : name + '.' + WS_EXT).replace(/[^A-Za-z0-9._ -]+/g, '_');
+    await hostWrite(path, text);
+    return path;
+  }
   const w = window as any;
   if (w.showSaveFilePicker) {
     try {
@@ -171,6 +215,7 @@ export async function startupPath(): Promise<string | null> {
 
 export async function pathExists(path: string): Promise<boolean> {
   if (isApp(path)) return (await appSig(path)) !== null;
+  if (isHost(path)) return (await hostSig(path)) !== null;
   return isTauri ? invoke<boolean>('path_exists', { path }) : false;
 }
 
@@ -264,6 +309,7 @@ export async function openUrl(url: string): Promise<void> {
 export async function managedPath(repo: string, branch: string, file: string): Promise<string | null> {
   const safe0 = (x: string) => x.replace(/[^A-Za-z0-9._-]+/g, '_');
   if (isAndroid) return `app:synced/${safe0(repo)}__${safe0(branch)}__${safe0(file)}`;
+  if (hostStore) return `host:synced/${safe0(repo)}__${safe0(branch)}__${safe0(file)}`;
   if (!isTauri) return null;
   const { appLocalDataDir, join } = await import('@tauri-apps/api/path');
   const safe = (s: string) => s.replace(/[^A-Za-z0-9._-]+/g, '_');
