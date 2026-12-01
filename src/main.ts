@@ -87,8 +87,23 @@ function toast(msg: string, ms = 1800) {
 
 function applyBlame() { document.body.classList.toggle('show-blame', settings.blame); }
 
+// An app that embeds promptpad (swarmroom) sets the theme with ?theme=dark|light in the URL
+// or a {type: 'promptpad:theme', theme} message, so promptpad matches it. Not saved: opened
+// on its own, promptpad keeps its own setting.
+let hostTheme: 'light' | 'dark' | null = (() => {
+  const t = new URLSearchParams(location.search).get('theme');
+  return t === 'dark' || t === 'light' ? t : null;
+})();
+addEventListener('message', e => {
+  const d = e.data;
+  if (e.source === window.parent && d && d.type === 'promptpad:theme' && (d.theme === 'dark' || d.theme === 'light')) {
+    hostTheme = d.theme;
+    applyTheme();
+  }
+});
+
 function applyTheme() {
-  const dark = settings.theme === 'dark' || (settings.theme === 'system' && matchMedia('(prefers-color-scheme: dark)').matches);
+  const dark = hostTheme ? hostTheme === 'dark' : settings.theme === 'dark' || (settings.theme === 'system' && matchMedia('(prefers-color-scheme: dark)').matches);
   document.documentElement.dataset.theme = dark ? 'dark' : 'light';
   if (editor) {
     const was = editor.dark;
