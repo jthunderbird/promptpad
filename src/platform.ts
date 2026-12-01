@@ -295,6 +295,12 @@ export async function httpPostJson(url: string, body: string): Promise<string> {
     const r = await CapacitorHttp.post({ url, headers: { 'Content-Type': 'application/json', Accept: 'application/json' }, data: JSON.parse(body) });
     return typeof r.data === 'string' ? r.data : JSON.stringify(r.data);
   }
+  if (hostStore) {
+    // The host app makes the call: GitHub's sign-in endpoints refuse browser (cross-origin) requests.
+    const r = await fetch('api/ghpost', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ url, body }) });
+    if (!r.ok) throw new Error(`sign-in via host: ${r.status} ${await r.text()}`);
+    return r.text();
+  }
   const r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json', Accept: 'application/json' }, body });
   return r.text();
 }
