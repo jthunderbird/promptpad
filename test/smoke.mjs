@@ -18,6 +18,7 @@ ok((await p.locator('.block.h1 h1, .block.h1 .host.rendered').count()) > 0, 'h1 
 ok((await p.locator('.host.rendered.k-table table').count()) === 1, 'table rendered');
 await p.waitForSelector('.host.static.mermaid svg', { timeout: 15000 }).then(() => ok(true, 'mermaid svg rendered')).catch(() => ok(false, 'mermaid svg rendered'));
 ok((await p.locator('.host.rendered.k-list li').count()) === 3, 'list items rendered');
+ok((await p.locator('.actions .send').count()) === 0, 'no Copy to session outside swarmroom');
 
 // paragraph + list in one block
 const reqBlock = p.locator('.block', { has: p.locator('.k-list') }).first();

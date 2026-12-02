@@ -14,6 +14,9 @@ export interface EditorHooks {
   resolveSrc(href: string): string; // image path -> loadable URL
   toast(msg: string): void;
   confirm(message: string, okLabel: string): Promise<boolean>;
+  /** Inside swarmroom: let the person pick a session and send it the text. Resolves to the
+   *  session's name once sent, or null. Absent elsewhere (no "Copy to session" button). */
+  sendTo?(anchor: DOMRect, text: string): Promise<string | null>;
   /** Who last changed the block with this key (n-th identical block in the tab), or null when unknown. */
   blame?(tab: Tab, key: string, occurrence: number): { who: string; when: string; title: string } | null;
 }
@@ -21,6 +24,8 @@ export interface EditorHooks {
 const MAX_HISTORY = 300;
 const TRASH_ICON =
   '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 4h11M6 4V2.5h4V4M4 4l.7 9.5h6.6L12 4M6.5 7v4M9.5 7v4"/></svg>';
+const SEND_ICON =
+  '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"><rect x="6.5" y="1.5" width="8" height="8" rx="1.5"/><path d="M3.5 4v9.5"/><path d="M1 11l2.5 2.5L6 11"/></svg>';
 const COPY_ICON =
   '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"><rect x="5.5" y="5.5" width="8" height="8" rx="1.5"/><path d="M10.5 3.5v-.5A1.5 1.5 0 0 0 9 1.5H3A1.5 1.5 0 0 0 1.5 3v6A1.5 1.5 0 0 0 3 10.5h.5"/></svg>';
 
@@ -208,10 +213,17 @@ export class Editor {
       ? `<span class="lvl"><button class="act lvl-up" title="Bigger header (Alt+Shift+Up)">▲</button><span class="lvl-n">H${level}</span><button class="act lvl-dn" title="Smaller header (Alt+Shift+Down)">▼</button></span>`
       : '';
     actions.innerHTML = lvlCtl + (level ? `<button class="act del-sec" title="Delete header and all its content (Ctrl+Shift+Delete)">${TRASH_ICON}</button>` : '') + (b.copied
-      ? `<span class="badge">✓ copied</span><button class="act collapse" title="Collapse">▴</button><button class="act copy" title="Copy again">${COPY_ICON}</button><button class="act x" title="Remove block">✕</button>`
-      : `<button class="act copy" title="${level ? 'Copy section' : 'Copy block'}">${COPY_ICON}</button>`);
+      ? `<span class="badge">✓ copied</span><button class="act collapse" title="Collapse">▴</button>${this.copyBtns('Copy again', 'Copy to a session again')}<button class="act x" title="Remove block">✕</button>`
+      : this.copyBtns(level ? 'Copy section' : 'Copy block', level ? 'Copy section to a session' : 'Copy to a session'));
     el.appendChild(actions);
     return el;
+  }
+
+  /** The copy button, with "Copy to session" under it when the host offers it. */
+  private copyBtns(copyTitle: string, sendTitle: string): string {
+    const copy = `<button class="act copy" title="${copyTitle}">${COPY_ICON}</button>`;
+    if (!this.hooks.sendTo) return copy;
+    return `<span class="copygrp">${copy}<button class="act send" title="${sendTitle} (pasted there, not submitted)">${SEND_ICON}</button></span>`;
   }
 
   private emptyHost(b: Block): HTMLElement {
@@ -545,24 +557,46 @@ export class Editor {
     return [start, end];
   }
 
-  async copyBlock(b: Block) {
+  /** What copying b gives: the block, or a header's whole section, in the chosen format. */
+  private copyText(b: Block): string {
     this.commitAll();
-    const lvl = headingLevel(b.text);
     let text: string;
-    if (lvl) {
+    if (headingLevel(b.text)) {
       const [s, e] = this.sectionRange(b);
       text = this.tab.blocks.slice(s, e).map((x) => x.text).filter((t) => t.trim()).join('\n\n');
     } else text = b.text;
     if (this.ws.copyFormat === 'plain') text = toPlainText(text);
+    return text;
+  }
+
+  async copyBlock(b: Block) {
+    const text = this.copyText(b);
     if (!(await writeClipboard(text))) {
       this.hooks.toast('Copy failed: clipboard not available');
       return;
     }
+    this.markCopied(b, 'Section copied');
+  }
+
+  /** Copy to session: send the block to a session the person picks, then mark it copied. */
+  async sendBlock(b: Block, anchor: DOMRect) {
+    if (!this.hooks.sendTo) return;
+    const text = this.copyText(b);
+    if (!text.trim()) { this.hooks.toast('Nothing to send'); return; }
+    const name = await this.hooks.sendTo(anchor, text);
+    if (!name) return;
+    if (!this.tab.blocks.includes(b)) return; // removed meanwhile
+    this.markCopied(b, `Section sent to ${name}`);
+    if (!headingLevel(b.text)) this.hooks.toast(`Sent to ${name} (not submitted)`);
+  }
+
+  /** Collapse a copied block with its check mark (a header folds its section instead). */
+  private markCopied(b: Block, sectionMsg: string) {
     this.checkpoint();
-    if (lvl) {
+    if (headingLevel(b.text)) {
       b.folded = true;
       this.applyFolds();
-      this.hooks.toast('Section copied');
+      this.hooks.toast(sectionMsg);
     } else {
       b.copied = true;
       this.expanded.delete(b.id);
@@ -706,6 +740,8 @@ export class Editor {
     if (t.closest('.actions .lvl-up')) return this.changeLevel(b, -1);
     if (t.closest('.actions .lvl-dn')) return this.changeLevel(b, 1);
     if (t.closest('.actions .copy')) { void this.copyBlock(b); return; }
+    const sendBtn = t.closest<HTMLElement>('.actions .send');
+    if (sendBtn) { void this.sendBlock(b, sendBtn.getBoundingClientRect()); return; } // measured now: the block may redraw
     if (t.closest('.actions .collapse')) {
       this.expanded.delete(b.id);
       this.blockEl(b).replaceWith(this.renderBlock(b));
