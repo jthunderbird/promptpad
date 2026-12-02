@@ -11,6 +11,7 @@ import { ago } from './blame';
 import { Sync, linkKey } from './sync';
 import { renderBar, showOpen, showSave, showSignIn } from './ghui';
 import { type MergeResult, type Snap, decodeKey, fileSnap, mergeSnaps, snapOf, snapString } from './merge';
+import { canSend, sendToSession } from './sessions';
 
 // ---------- app settings (per machine, not in the workspace) ----------
 /** `active` and `folds` are per-device view state, keyed by file (path or GitHub link); never written into the workspace file. */
@@ -993,6 +994,7 @@ editor = new Editor($('#doc'), ws, {
   onChange: () => { markDirty(); editor.refreshBlame(); if (!$('#sidebar').hidden) refreshSideDebounced(); },
   toast,
   confirm: (m, ok) => P.confirmDialog(m, ok, 'Cancel'),
+  sendTo: canSend ? (anchor, text) => sendToSession(anchor, text, (m) => toast(m, 5000)) : undefined,
   resolveSrc: (href) => {
     if (/^(https?:|data:|blob:|asset:|http:\/\/asset\.localhost)/i.test(href)) return href;
     if (!P.isTauri || !ws.path || ws.path.startsWith('web:')) return href;
