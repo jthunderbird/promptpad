@@ -392,7 +392,8 @@ async function pullIfChanged(): Promise<boolean> {
   return changed;
 }
 
-setInterval(() => { if (ws.path && !document.hidden) void serial(pullIfChanged); }, 2000);
+// In host mode a hidden window keeps reading the file too: it may be the one syncing for the others.
+setInterval(() => { if (ws.path && (!document.hidden || P.hostStore)) void serial(pullIfChanged); }, 2000);
 window.addEventListener('focus', () => { if (ws.path) void serial(pullIfChanged); });
 
 // ---------- GitHub sync ----------
@@ -404,6 +405,7 @@ const sync = new Sync({
   touchLocal: () => {
     if (ws.path && !ws.path.startsWith('download:')) { ws.dirty = true; scheduleAutosave(); updateTitle(); }
   },
+  pullLocal: async () => { await pullIfChanged(); },
   toast,
   changed: () => { renderSyncBar(); syncMenus(); editor?.refreshBlame(); },
 });
@@ -1041,6 +1043,7 @@ window.addEventListener('keydown', (e) => {
 });
 
 void P.onBackground(() => { void sync.syncNow(); });
+window.addEventListener('pagehide', () => sync.release());
 void P.onCloseRequested(async () => {
   if (ws.dirty && !ws.path && !(await P.confirmDialog('This workspace has unsaved changes. Quit without saving?', 'Quit', 'Cancel'))) return false;
   if (ws.dirty && ws.path) await saveWorkspace(false);

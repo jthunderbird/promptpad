@@ -12,6 +12,40 @@ const isApp = (p: string) => p.startsWith('app:');
  *  usual change detection merges edits made on two devices at once. */
 export const hostStore = !isTauri && !isAndroid && new URLSearchParams(location.search).has('host');
 export const HOST_DEFAULT = 'host:workspace.' + 'ppad';
+
+/** This window, among the promptpad windows open on one host (panes, tabs, other browsers). */
+const instanceId = Math.random().toString(36).slice(2) + Date.now().toString(36);
+const leaseUrl = (key: string, release = false) => `api/lease?key=${encodeURIComponent(key)}&id=${instanceId}${release ? '&release=1' : ''}`;
+
+/** Host mode: whether this window is the one that syncs `key` (a GitHub link) with GitHub. Every window on a
+ *  host edits the same file, so only one of them may talk to GitHub for it: two would each merge against
+ *  their own base, and a paragraph pushed half-typed by one comes back as a conflict in the other (both
+ *  versions kept). The host hands out a lease that the holder renews on every sync; the others follow the
+ *  file. Outside host mode, or with a host that has no lease API, every window syncs. */
+export async function syncLease(key: string): Promise<boolean> {
+  if (!hostStore) return true;
+  try {
+    const r = await fetch(leaseUrl(key), { method: 'POST', cache: 'no-store' });
+    const t = r.ok ? (await r.text()).trim() : '';
+    return t !== 'other'; // only an explicit "other" means another window holds it
+  } catch { return true; }
+}
+
+/** Give the lease up (this window is closing), so another window takes over at once. */
+export function releaseSyncLease(key: string): void {
+  if (hostStore) try { navigator.sendBeacon(leaseUrl(key, true)); } catch { /* it expires anyway */ }
+}
+
+/** Host mode: read one of promptpad's settings as the host has it now (another window may have changed it). */
+export async function hostSetting(key: string): Promise<string | null> {
+  if (!hostStore) return null;
+  try {
+    const r = await fetch('api/kv', { cache: 'no-store' });
+    if (!r.ok) return null;
+    const m = await r.json();
+    return typeof m[key] === 'string' ? m[key] : null;
+  } catch { return null; }
+}
 const isHost = (p: string) => p.startsWith('host:');
 const hostUrl = (what: 'file' | 'sig', p: string) => `api/${what}?path=${encodeURIComponent(p.slice(5))}`;
 async function hostRead(path: string): Promise<string> {
