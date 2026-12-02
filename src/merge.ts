@@ -96,7 +96,11 @@ export function merge3(base: string[], a: string[], b: string[]): Merge3 {
     if (eqArr(A, B)) out.push(...R);
     else if (eqArr(R, B)) out.push(...A);
     else if (eqArr(A, R)) out.push(...A);
-    else {
+    else if (A.length === R.length && A.every((x, k) => Math.min(x.length, R[k].length) > 3 && (x.startsWith(R[k]) || R[k].startsWith(x)))) {
+      // both sides are stages of the same typing (one block is the other plus more text), not
+      // two different edits: keep the longer one instead of both
+      out.push(...A.map((x, k) => (x.length >= R[k].length ? x : R[k])));
+    } else {
       out.push(...R);
       const have = new Set(R);
       for (const x of A) if (!have.has(x)) out.push(x);
