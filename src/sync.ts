@@ -24,6 +24,8 @@ export interface SyncDeps {
   apply(res: MergeResult): boolean;
   /** The workspace changed because of a remote merge: save the local file too. */
   touchLocal(): void;
+  /** Merge in what other windows saved to the local file (runs inside the serial chain). */
+  pullLocal(): Promise<void>;
   toast(msg: string, ms?: number): void;
   changed(): void;
 }
@@ -57,6 +59,8 @@ export class Sync {
   private idleT = 0;
   private maxT = 0;
   private pollT = 0;
+  /** Host mode: this window holds the host's sync lease for the link (see P.syncLease). */
+  private leader = false;
 
   constructor(private d: SyncDeps) {}
 
@@ -80,7 +84,8 @@ export class Sync {
   }
 
   private poll() {
-    if (!this.link || !this.token || document.hidden || this.idleT || this.state === 'auth') return;
+    // In host mode a hidden window still syncs: it may hold the lease for windows that are visible.
+    if (!this.link || !this.token || (document.hidden && !P.hostStore) || this.idleT || this.state === 'auth') return;
     void this.syncNow();
   }
 
@@ -92,20 +97,47 @@ export class Sync {
     this.isPublic = false;
     this.base = null;
     this.blame = new Map(); this.blameSha = ''; this.baseText = '';
+    if (this.leaseKey) P.releaseSyncLease(this.leaseKey);
+    this.leader = false;
+    this.leaseKey = '';
     const l = this.link;
     if (!l) return this.set('off');
-    const raw = lsGet(BASE_KEY(l));
-    if (raw) {
-      try {
-        const j = JSON.parse(raw);
-        this.base = { sha: j.sha ?? null, snap: fileSnap(parseWorkspace(j.text)), etag: j.etag };
-        this.baseText = j.text;
-      } catch { /* start without a base */ }
-    }
+    this.loadBase(lsGet(BASE_KEY(l)));
     if (!this.token) return this.set('signedout');
     this.set('pending');
     void this.loadRepoInfo(l);
     void this.syncNow();
+  }
+
+  private leaseKey = '';
+
+  private loadBase(raw: string | null) {
+    if (!raw) return;
+    try {
+      const j = JSON.parse(raw);
+      this.base = { sha: j.sha ?? null, snap: fileSnap(parseWorkspace(j.text)), etag: j.etag };
+      this.baseText = j.text;
+    } catch { /* keep what we have */ }
+  }
+
+  /** Take or renew the host's sync lease. A window that just became the syncing one starts from the base
+   *  the previous one left (the host's copy of it) and from the latest local file. */
+  private async lease(l: Link): Promise<boolean> {
+    const was = this.leader;
+    this.leaseKey = linkKey(l);
+    this.leader = await P.syncLease(this.leaseKey);
+    if (this.leader && !was && P.hostStore) {
+      const raw = await P.hostSetting(BASE_KEY(l));
+      if (raw) { this.loadBase(raw); lsSet(BASE_KEY(l), raw); }
+      await this.d.pullLocal();
+    }
+    return this.leader;
+  }
+
+  /** This window is closing: let another window take over syncing. */
+  release() {
+    if (this.leader && this.leaseKey) P.releaseSyncLease(this.leaseKey);
+    this.leader = false;
   }
 
   private async loadRepoInfo(l: Link) {
@@ -232,6 +264,12 @@ export class Sync {
     const token = this.token;
     if (!l || !token) return;
     const ws = this.d.ws();
+    if (!(await this.lease(l))) {
+      // another window on this host syncs this file; our edits reach it through the file
+      this.lastSync = Date.now();
+      this.set('synced', 'Synced to GitHub by another promptpad window on this host');
+      return;
+    }
     if (this.state === 'pending') this.set('syncing');
     try {
       this.d.flush();
