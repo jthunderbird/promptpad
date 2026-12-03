@@ -24,6 +24,14 @@ r = m.merge3(K('a', 'hello wor', 'c'), K('a', 'hello world and mo', 'c'), K('a',
 eq(r.out, K('a', 'hello world and mo', 'c'), 'one side is the other typed further: keep the longer, no duplicate'); eq(r.conflicts, 0, 'not a conflict');
 r = m.merge3(K('a', 'hello wor', 'c'), K('a', 'hello world', 'c'), K('a', 'hello world and mo', 'c'));
 eq(r.out, K('a', 'hello world and mo', 'c'), 'remote typed further: keep the remote');
+r = m.merge3(K('a', 'The cat', 'c'), K('a', 'The big black cat sat on the mat.', 'And then a new paragraph', 'c'), K('a', 'The bla cat sat on', 'c'));
+eq(r.out, K('a', 'The big black cat sat on the mat.', 'And then a new paragraph', 'c'), 'remote half typed (mid-paragraph words, a new paragraph after): keep local'); eq(r.conflicts, 0, 'no conflict');
+r = m.merge3(K('a', 'Hello', 'c'), K('a', 'Hello wor', 'c'), K('a', 'Hello world.', 'Second para.', 'c'));
+eq(r.out, K('a', 'Hello world.', 'Second para.', 'c'), 'local half typed, remote further with a new paragraph: keep remote');
+r = m.merge3(K('a', 'Hello', 'c'), K('a', 'Hello there friend', 'c'), K('a', 'Hello world', 'c'));
+eq(r.out, K('a', 'Hello world', 'Hello there friend', 'c'), 'different words on both sides: still both kept'); eq(r.conflicts, 1, 'a conflict');
+eq(m.stageOf('teh cat', 'the cat sat'), false, 'a fixed typo is not a stage');
+eq(m.stageOf('abc', 'abcdef'), false, 'too short to tell');
 r = m.merge3(K('a', 'b', 'c'), K('a', 'c'), K('a', 'B', 'c'));
 eq(r.out, K('a', 'B', 'c'), 'local delete vs remote edit: edit wins');
 r = m.merge3(K('a', 'b', 'c'), K('a', 'c'), K('a', 'b', 'c'));

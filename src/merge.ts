@@ -75,6 +75,30 @@ function lcsMap(base: string[], x: string[]): Int32Array {
   return m;
 }
 
+const words = (t: string) => t.split(/\s+/).filter(Boolean);
+
+/** Whether `short` is an earlier stage of typing `long`: every word of it appears in `long`, in order,
+ *  each one whole or cut short (a word that was still being typed). Text added anywhere (at the end,
+ *  in the middle, or as new paragraphs) keeps that true, so keeping `long` alone loses none of `short`. */
+export function stageOf(short: string, long: string): boolean {
+  if (short.trim().length <= 3 || short === long) return false;
+  const s = words(short), l = words(long);
+  let j = 0;
+  for (const w of s) {
+    while (j < l.length && !l[j].startsWith(w)) j++;
+    if (j === l.length) return false;
+    j++;
+  }
+  return true;
+}
+
+/** Whether every block in `old` is in `now` or is an earlier stage of a block in it. A paragraph pushed
+ *  half typed (by another device, or a sync whose answer was lost) is then superseded, not duplicated. */
+function covers(now: string[], old: string[]): boolean {
+  const t = now.map((x) => decodeKey(x).text);
+  return old.every((x) => now.includes(x) || t.some((y) => stageOf(decodeKey(x).text, y)));
+}
+
 export interface Merge3 { out: string[]; conflicts: number }
 
 /** diff3-style merge of block lists. `a` = local, `b` = remote. */
@@ -96,11 +120,9 @@ export function merge3(base: string[], a: string[], b: string[]): Merge3 {
     if (eqArr(A, B)) out.push(...R);
     else if (eqArr(R, B)) out.push(...A);
     else if (eqArr(A, R)) out.push(...A);
-    else if (A.length === R.length && A.every((x, k) => Math.min(x.length, R[k].length) > 3 && (x.startsWith(R[k]) || R[k].startsWith(x)))) {
-      // both sides are stages of the same typing (one block is the other plus more text), not
-      // two different edits: keep the longer one instead of both
-      out.push(...A.map((x, k) => (x.length >= R[k].length ? x : R[k])));
-    } else {
+    else if (A.length && R.length && covers(A, R)) out.push(...A); // remote holds earlier stages of the local typing
+    else if (A.length && R.length && covers(R, A)) out.push(...R); // local holds earlier stages of the remote typing
+    else {
       out.push(...R);
       const have = new Set(R);
       for (const x of A) if (!have.has(x)) out.push(x);
