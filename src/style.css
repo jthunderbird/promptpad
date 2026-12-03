@@ -95,7 +95,10 @@ body.readonly #doc { opacity: .75; }
 .sendmenu .sm-item { display: grid; grid-template-columns: 10px 1fr; column-gap: 8px; align-items: center; width: 100%; text-align: left; padding: 6px 8px; border-radius: 6px; color: var(--fg); }
 .sendmenu .sm-item:hover:not(:disabled), .sendmenu .sm-item:focus-visible { background: var(--hover); outline: none; }
 .sendmenu .sm-item:disabled { opacity: .5; cursor: default; }
-.sendmenu .sm-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; }
+.sendmenu .sm-name { display: flex; align-items: center; gap: 6px; min-width: 0; font-weight: 500; }
+.sendmenu .sm-name > span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sendmenu .sm-mark { display: inline-flex; flex: none; color: var(--muted); }
+.sendmenu .sm-mark svg { width: 13px; height: 13px; }
 .sendmenu .sm-where { grid-column: 2; color: var(--muted); font-size: 11.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sendmenu .sm-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); }
 .sendmenu .sm-dot.working { background: #3b82f6; } .sendmenu .sm-dot.waiting { background: #f59e0b; } .sendmenu .sm-dot.idle { background: var(--ok); }
