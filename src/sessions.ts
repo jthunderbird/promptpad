@@ -13,6 +13,15 @@ export interface Target {
 }
 
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]!));
+/** The coding tool's mark (Claude Code, Codex, ...), drawn by swarmroom: promptpad runs in a frame of its
+ *  page, which lends its marks. Empty when there is none to borrow. */
+function mark(t: Target): string {
+  try {
+    const f = (window.parent as unknown as { swarmroomLogo?: (id: string) => string }).swarmroomLogo;
+    return f ? `<span class="sm-mark" title="${esc(TOOL[t.harness || 'claude'] ?? t.harness ?? '')}">${f(t.harness || 'claude')}</span>` : '';
+  } catch { return ''; } // not swarmroom's page
+}
+const TOOL: Record<string, string> = { claude: 'Claude Code', codex: 'Codex', opencode: 'OpenCode', omp: 'omp' };
 const base = (p: string) => p.replace(/[\\/]+$/, '').split(/[\\/]/).pop() || p;
 
 async function targets(): Promise<Target[]> {
@@ -78,7 +87,7 @@ export function sendToSession(r: DOMRect, text: string, toast: (m: string) => vo
       const list = m.querySelector('.sm-list')!;
       if (!ts.length) { list.innerHTML = '<div class="sm-none">No sessions are running.</div>'; place(); return; }
       list.innerHTML = ts.map((t, i) => `<button class="sm-item" data-i="${i}" ${t.term ? '' : 'disabled title="It runs outside swarmroom: open it in swarmroom to send to it"'}>
-          <span class="sm-dot ${esc(t.ui)}"></span><span class="sm-name">${esc(t.name)}</span>
+          <span class="sm-dot ${esc(t.ui)}"></span><span class="sm-name">${mark(t)}<span>${esc(t.name)}</span></span>
           <span class="sm-where">${esc(t.hostName)} · ${esc(base(t.cwd))}${t.term ? '' : ' · outside swarmroom'}</span></button>`).join('');
       place();
       list.querySelector<HTMLButtonElement>('.sm-item:not(:disabled)')?.focus();
