@@ -60,6 +60,7 @@ jobs:
           node test/notes2.mjs ""
           node test/top.mjs ""
           node test/sync.mjs ""
+          node test/echo.mjs ""
           node test/update.mjs ""
           node test/gh.mjs ""
           node test/soft.mjs ""

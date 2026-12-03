@@ -10,6 +10,7 @@ import * as gh from './gh';
 import * as P from './platform';
 import { type Link, type Workspace, parseWorkspace, serializeWorkspace } from './model';
 import { type BlameInfo, mapBlame } from './blame';
+import { logMerge } from './mergelog';
 import { type MergeResult, type Snap, fileSnap, mergeSnaps, snapOf, snapString } from './merge';
 
 export type SyncState = 'off' | 'signedout' | 'pending' | 'syncing' | 'synced' | 'offline' | 'auth' | 'error';
@@ -282,6 +283,7 @@ export class Sync {
           } else {
             const remoteSnap = fileSnap(parseWorkspace(r.text));
             const res = mergeSnaps(this.base?.snap ?? EMPTY, snapOf(ws), remoteSnap);
+            logMerge('github', res);
             const changed = this.d.apply(res);
             this.base = { sha: r.sha, snap: remoteSnap, etag: r.etag };
             this.baseText = r.text;

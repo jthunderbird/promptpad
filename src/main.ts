@@ -1,6 +1,6 @@
 import './style.css';
 import pkg from '../package.json';
-import { Editor } from './editor';
+import { Editor, writeClipboard } from './editor';
 import { type ToggleKey, TOGGLE_KEYS, ALL_KEYS } from './md';
 import {
   type Tab, type Workspace, headingLevel, joinBlocks, newBlock, newTab, newWorkspace, parseWorkspace, serializeWorkspace,
@@ -12,6 +12,7 @@ import { Sync, linkKey } from './sync';
 import { renderBar, showOpen, showSave, showSignIn } from './ghui';
 import { type MergeResult, type Snap, decodeKey, fileSnap, mergeSnaps, snapOf, snapString } from './merge';
 import { canSend, sendToSession } from './sessions';
+import { clearMergeLog, logMerge, mergeLogText } from './mergelog';
 
 // ---------- app settings (per machine, not in the workspace) ----------
 /** `active` and `folds` are per-device view state, keyed by file (path or GitHub link); never written into the workspace file. */
@@ -381,6 +382,7 @@ async function pullIfChanged(): Promise<boolean> {
   if (snapString(remoteSnap) === snapString(base)) return false; // our own write, or nothing of substance
   editor.flushEdit();
   const res = mergeSnaps(base, snapOf(ws), remoteSnap);
+  logMerge('file', res);
   const changed = applyMerged(res);
   baseSnap = remoteSnap;
   // anything still different from the file must be written back (our edits made while the other side changed)
@@ -698,6 +700,9 @@ const MENUS: { name: string; items: Item[] }[] = [
     items: [
       { label: 'Check for updates…', run: () => void manualUpdateCheck() },
       { label: 'Update now', text: () => `Update to ${update?.version ?? ''} now`, hidden: () => !update, run: () => void installUpdate() },
+      { sep: true },
+      { label: 'Copy merge log', run: () => void writeClipboard(mergeLogText(pkg.version)).then((ok) => toast(ok ? 'Merge log copied: paste it into a bug report' : 'Could not copy the merge log')) },
+      { label: 'Clear merge log', run: () => { clearMergeLog(); toast('Merge log cleared'); } },
       { sep: true },
       { label: 'About promptpad', run: () => toast(`promptpad ${pkg.version} · MIT · markdown editor for agentic prompts`) },
     ],
