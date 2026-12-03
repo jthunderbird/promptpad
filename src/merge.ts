@@ -92,16 +92,42 @@ export function stageOf(short: string, long: string): boolean {
   return true;
 }
 
-/** Whether every block in `old` is in `now` or is an earlier stage of a block in it. A paragraph pushed
- *  half typed (by another device, or a sync whose answer was lost) is then superseded, not duplicated. */
-function covers(now: string[], old: string[]): boolean {
-  const t = now.map((x) => decodeKey(x).text);
-  return old.every((x) => now.includes(x) || t.some((y) => stageOf(decodeKey(x).text, y)));
+const EMPTY_KEY = keyOf('', false, false);
+const textOf = (k: string) => k.slice(3);
+
+/** Whether block `x` is an out-of-date copy of a block in `others`: the same text without the copied mark
+ *  the other has, or an earlier stage of typing it. A paragraph pushed half typed (by another window, or a
+ *  sync whose answer was lost) is then superseded, not kept next to the finished one. */
+function stale(x: string, others: string[]): boolean {
+  const t = textOf(x);
+  if (!t.trim()) return false;
+  return others.some((y) => y !== x && (textOf(y) === t ? x[0] === '0' && y[0] === '1' : stageOf(t, textOf(y))));
 }
 
-export interface Merge3 { out: string[]; conflicts: number }
+const sub = (a: string[], b: string[]) => a.every((x) => b.includes(x));
 
-/** diff3-style merge of block lists. `a` = local, `b` = remote. */
+/** One changed region on both sides. Out-of-date copies are dropped first, block by block. Then, if one
+ *  side holds all of the other, that side is the result; otherwise the remote blocks come first and the
+ *  local ones that differ follow (text is never lost). */
+function both(B: string[], A: string[], R: string[]): { out: string[]; conflict: boolean } {
+  const A1 = A.filter((x) => !stale(x, R));
+  const R1 = R.filter((x) => !stale(x, A));
+  if (sub(R1, A1)) return { out: A1, conflict: false };
+  if (sub(A1, R1)) return { out: R1, conflict: false };
+  const out = [...R1];
+  for (const x of A1) if (!out.includes(x)) out.push(x);
+  return { out, conflict: B.length > 0 };
+}
+
+export interface Merge3 { out: string[]; conflicts: number; notes: MergeNote[] }
+/** A region both sides changed (block texts cut short): what the merge log records. */
+export interface MergeNote { base: string[]; local: string[]; remote: string[]; out: string[]; conflict: boolean }
+
+const brief = (ks: string[]) => ks.map((k) => (k[0] === '1' ? '[copied] ' : '') + (textOf(k).length > 90 ? textOf(k).slice(0, 60) + ' … ' + textOf(k).slice(-25) : textOf(k)));
+
+/** diff3-style merge of block lists. `a` = local, `b` = remote. Empty placeholder blocks are local editor
+ *  state (a new line not typed in yet) and never in a file: they do not count as a local change, and stay
+ *  where they were. */
 export function merge3(base: string[], a: string[], b: string[]): Merge3 {
   const ma = lcsMap(base, a);
   const mb = lcsMap(base, b);
@@ -109,40 +135,42 @@ export function merge3(base: string[], a: string[], b: string[]): Merge3 {
   for (let i = 0; i < base.length; i++) if (ma[i] >= 0 && mb[i] >= 0) anchors.push([i, ma[i], mb[i]]);
   anchors.push([base.length, a.length, b.length]);
   const out: string[] = [];
+  const notes: MergeNote[] = [];
   let conflicts = 0;
   let pi = -1;
   let pa = -1;
   let pb = -1;
   for (const [i, ai, bi] of anchors) {
-    const B = base.slice(pi + 1, i);
-    const A = a.slice(pa + 1, ai);
-    const R = b.slice(pb + 1, bi);
+    const B = base.slice(pi + 1, i).filter((x) => x !== EMPTY_KEY);
+    const Araw = a.slice(pa + 1, ai);
+    const A = Araw.filter((x) => x !== EMPTY_KEY);
+    const empties = Araw.length - A.length;
+    const R = b.slice(pb + 1, bi).filter((x) => x !== EMPTY_KEY);
     if (eqArr(A, B)) out.push(...R);
-    else if (eqArr(R, B)) out.push(...A);
-    else if (eqArr(A, R)) out.push(...A);
-    else if (A.length && R.length && covers(A, R)) out.push(...A); // remote holds earlier stages of the local typing
-    else if (A.length && R.length && covers(R, A)) out.push(...R); // local holds earlier stages of the remote typing
+    else if (eqArr(R, B) || eqArr(A, R)) out.push(...A);
     else {
-      out.push(...R);
-      const have = new Set(R);
-      for (const x of A) if (!have.has(x)) out.push(x);
-      if (B.length) conflicts++;
+      const m = both(B, A, R);
+      out.push(...m.out);
+      if (m.conflict) conflicts++;
+      notes.push({ base: brief(B), local: brief(A), remote: brief(R), out: brief(m.out), conflict: m.conflict });
     }
+    for (let e = 0; e < empties; e++) out.push(EMPTY_KEY);
     if (i < base.length) out.push(base[i]);
     pi = i; pa = ai; pb = bi;
   }
-  return { out, conflicts };
+  return { out, conflicts, notes };
 }
 
 const pick3 = <T>(b: T, l: T, r: T): T => (JSON.stringify(l) === JSON.stringify(b) ? r : l);
 
-export interface MergeResult extends Snap { conflicts: number }
+export interface MergeResult extends Snap { conflicts: number; notes: (MergeNote & { tab: string })[] }
 
 export function mergeSnaps(base: Snap, local: Snap, remote: Snap): MergeResult {
   const bm = new Map(base.tabs.map((t) => [t.uid, t]));
   const lm = new Map(local.tabs.map((t) => [t.uid, t]));
   const rm = new Map(remote.tabs.map((t) => [t.uid, t]));
-  const same = (x: SnapTab, y: SnapTab) => x.name === y.name && eqArr(x.keys, y.keys);
+  const solid = (ks: string[]) => ks.filter((k) => k !== EMPTY_KEY);
+  const same = (x: SnapTab, y: SnapTab) => x.name === y.name && eqArr(solid(x.keys), solid(y.keys));
 
   const remoteOrder = remote.tabs.map((t) => t.uid).filter((u) => bm.has(u));
   const baseOrderKept = base.tabs.map((t) => t.uid).filter((u) => rm.has(u));
@@ -154,6 +182,7 @@ export function mergeSnaps(base: Snap, local: Snap, remote: Snap): MergeResult {
   for (const t of [...primary, ...secondary]) if (!order.includes(t.uid)) order.push(t.uid);
 
   let conflicts = 0;
+  const notes: MergeResult['notes'] = [];
   const tabs: SnapTab[] = [];
   for (const uid of order) {
     const b = bm.get(uid);
@@ -162,6 +191,7 @@ export function mergeSnaps(base: Snap, local: Snap, remote: Snap): MergeResult {
     if (b && l && r) {
       const m = merge3(b.keys, l.keys, r.keys);
       conflicts += m.conflicts;
+      for (const n of m.notes) notes.push({ tab: pick3(b.name, l.name, r.name), ...n });
       tabs.push({ uid, name: pick3(b.name, l.name, r.name), keys: m.out });
     } else if (b && l && !r) {
       if (!same(b, l)) tabs.push(l); // deleted remotely but edited here: keep
@@ -174,7 +204,7 @@ export function mergeSnaps(base: Snap, local: Snap, remote: Snap): MergeResult {
   for (const k of new Set([...Object.keys(base.toggles), ...Object.keys(local.toggles), ...Object.keys(remote.toggles)])) {
     toggles[k] = pick3(base.toggles[k], local.toggles[k], remote.toggles[k]);
   }
-  return { tabs, copyFormat: pick3(base.copyFormat, local.copyFormat, remote.copyFormat), toggles, conflicts };
+  return { tabs, copyFormat: pick3(base.copyFormat, local.copyFormat, remote.copyFormat), toggles, conflicts, notes };
 }
 
 /** Comparable string for a snapshot (tab order, names, blocks, settings). */

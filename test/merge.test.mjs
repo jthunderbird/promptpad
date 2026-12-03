@@ -61,6 +61,27 @@ s = m.mergeSnaps(S(T('1', 'A'), T('2', 'B')), S(T('1', 'A'), T('2', 'B')), S(T('
 eq(s.tabs.map((t) => t.uid), ['2', '1'], 'remote tab reorder applies');
 s = m.mergeSnaps(S(T('1', 'A'), T('2', 'B')), S(T('2', 'B'), T('1', 'A')), S(T('1', 'A'), T('2', 'B')));
 eq(s.tabs.map((t) => t.uid), ['2', '1'], 'local tab reorder kept');
+
+// ---- echoes of one's own typing (2026-12-03: 8 half-typed stages of one paragraph piled up) ----
+const v = ['- I have updated every single instance of promptpad and/or closed them a',
+  '- I have updated every single instance of promptpad and/or closed them and I am STILL getting the sync issue with random merges of hal',
+  '- I have updated every single instance of promptpad and/or closed them and I am STILL getting the sync issue with random merges of half paragraphs being interjected',
+  '- I have updated every single instance of promptpad and/or closed them and I am STILL getting the sync issue with random merges of half paragraphs being interjected into my prompts as I type.'];
+r = m.merge3(K('p', v[0]), K('p', v[0], ''), K('p', v[1]));
+eq(r.out, K('p', v[1], ''), 'idle window with an empty block takes the typed-further paragraph, keeps no stale stage');
+eq(r.conflicts, 0, 'idle window with an empty block: no conflict');
+r = m.merge3(K('p', v[1], v[0]), K('p', v[1], v[0], ''), K('p', v[2]));
+eq(r.out, K('p', v[2], ''), 'stale stages already piled up are dropped when the paragraph is typed further');
+r = m.merge3(K('p'), K('p', v[3]), K('p', v[2], v[1], v[0], 'other'));
+eq(r.out, K('p', 'other', v[3]), 'per block: remote stages dropped, an unrelated remote block still arrives');
+r = m.merge3(K('p'), K('p', v[1], v[0]), K('p', v[3]));
+eq(r.out, K('p', v[3]), 'local stale stages give way to the remote paragraph typed further');
+r = m.merge3(K('p', 'x y z'), [k('p'), m.keyOf('x y z w', true)], K('p', 'x y z w'));
+eq(r.out, [k('p'), m.keyOf('x y z w', true)], 'same text copied on one side: one block, copied');
+r = m.merge3(K('p', 'x y z'), K('p', 'x y z w'), [k('p'), m.keyOf('x y z w', true)]);
+eq(r.out, [k('p'), m.keyOf('x y z w', true)], 'same text copied on the remote side: one block, copied');
+s = m.mergeSnaps(S(T('1', 'A', 'a'), T('2', 'B', 'z')), S(T('1', 'A', 'a'), T('2', 'B', 'z', '')), S(T('1', 'A', 'a')));
+eq(s.tabs.map((t) => t.uid), ['1'], 'remote deleted tab that only has an empty block here: dropped');
 // big, performance sanity
 const base = Array.from({ length: 3000 }, (_, i) => k('blk' + i));
 const loc = base.slice(); loc[100] = k('edit-local');
