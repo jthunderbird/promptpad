@@ -10,7 +10,7 @@
 
 | You have | Get this file | Notes |
 | --- | --- | --- |
-| Windows 10 or 11 | `promptpad-x.y.z.exe` | One portable file, about 5 MB. Nothing to install. Windows may warn about an unrecognized app because the exe is not code-signed yet: choose More info, then Run anyway. |
+| Windows 10 or 11 | `promptpad-x.y.z.exe` | One file, about 5 MB. Run it once from Downloads: it installs itself to `%LocalAppData%\Programs\promptpad` with Start menu and desktop shortcuts, and later updates install from inside the app. Run from any other folder, it stays where it is. Windows may warn about an unrecognized app because the exe is not code-signed yet: choose More info, then Run anyway. |
 | Android 8 or newer | `promptpad-x.y.z.apk` | Open the file on your phone and allow installs from your browser or Files app when asked. Later updates install from inside the app. |
 | Anything with Chrome or Edge | `promptpad-x.y.z.html` | A single page you can open from disk. |
 
