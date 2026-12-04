@@ -196,7 +196,53 @@ fn open_url(url: String) -> Result<(), String> {
     std::process::Command::new(prog).arg(&url).spawn().map(|_| ()).map_err(|e| e.to_string())
 }
 
+/// Run from a download or temp folder: copy this exe to its install folder (unless an installed copy
+/// is there already: it keeps itself up to date), add Start menu and desktop shortcuts, and start the
+/// installed copy with the same arguments. Returns whether it handed over (this process then ends).
+#[cfg(windows)]
+fn self_install() -> bool {
+    let Ok(exe) = std::env::current_exe() else { return false };
+    let Some(local) = std::env::var_os("LOCALAPPDATA").map(PathBuf::from) else { return false };
+    let mut roots = vec![std::env::temp_dir()];
+    if let Some(home) = std::env::var_os("USERPROFILE") {
+        roots.push(PathBuf::from(home).join("Downloads"));
+    }
+    let dst = update::install_path(&local);
+    if !update::should_install(&exe, &dst, &roots) {
+        return false;
+    }
+    if !dst.exists() {
+        let copied = dst
+            .parent()
+            .map_or(Ok(()), fs::create_dir_all)
+            .and_then(|_| fs::copy(&exe, update::sibling(&dst, ".new")))
+            .and_then(|_| fs::rename(update::sibling(&dst, ".new"), &dst));
+        if copied.is_err() {
+            let _ = fs::remove_file(update::sibling(&dst, ".new"));
+            return false; // run from where it is
+        }
+        shortcuts(&dst);
+    }
+    std::process::Command::new(&dst).args(std::env::args().skip(1)).spawn().is_ok()
+}
+
+/// Start menu and desktop shortcuts to `exe`, through the Windows Script Host (every Windows has it).
+#[cfg(windows)]
+fn shortcuts(exe: &Path) {
+    use std::os::windows::process::CommandExt;
+    let script = "$w = New-Object -ComObject WScript.Shell; foreach ($d in @([Environment]::GetFolderPath('Programs'), [Environment]::GetFolderPath('Desktop'))) { $s = $w.CreateShortcut((Join-Path $d 'promptpad.lnk')); $s.TargetPath = $env:PROMPTPAD_EXE; $s.WorkingDirectory = Split-Path $env:PROMPTPAD_EXE; $s.Description = 'promptpad'; $s.Save() }";
+    let _ = std::process::Command::new("powershell")
+        .args(["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", script])
+        .env("PROMPTPAD_EXE", exe)
+        .creation_flags(0x0800_0000) // CREATE_NO_WINDOW
+        .output();
+}
+
 fn main() {
+    #[cfg(windows)]
+    if self_install() {
+        return;
+    }
     if let Ok(exe) = std::env::current_exe() {
         update::cleanup(&exe);
     }

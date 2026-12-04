@@ -51,6 +51,27 @@ pub fn swap_in(current: &Path, new: &Path) -> Result<(), String> {
     Ok(())
 }
 
+/// Where promptpad keeps itself: `<LocalAppData>\Programs\promptpad\promptpad.exe`.
+pub fn install_path(local_app_data: &Path) -> PathBuf {
+    local_app_data.join("Programs").join("promptpad").join("promptpad.exe")
+}
+
+fn norm(p: &Path) -> String {
+    p.to_string_lossy().replace('/', "\\").trim_end_matches('\\').to_lowercase()
+}
+
+/// Whether `path` is `root` or inside it. Case-insensitive, as Windows paths are.
+pub fn within(path: &Path, root: &Path) -> bool {
+    let (p, r) = (norm(path), norm(root));
+    !r.is_empty() && (p == r || p.starts_with(&(r + "\\")))
+}
+
+/// A promptpad.exe started from a download or temp folder installs itself (and an old download opened
+/// again starts the installed copy). One the user put anywhere else runs where it is.
+pub fn should_install(exe: &Path, install: &Path, download_roots: &[PathBuf]) -> bool {
+    norm(exe) != norm(install) && download_roots.iter().any(|r| within(exe, r))
+}
+
 /// Remove leftovers of a previous update. Best effort: the old file may still be locked.
 pub fn cleanup(current: &Path) {
     let _ = fs::remove_file(sibling(current, ".old"));
@@ -93,6 +114,21 @@ mod tests {
         fs::write(&html, vec![b'<'; 2000]).unwrap();
         assert!(looks_like_exe(&html, 1000).is_err());
         assert!(looks_like_exe(&d.join("missing.exe"), 1).is_err());
+    }
+
+    #[test]
+    fn install_rules() {
+        let local = Path::new("C:\\Users\\jt\\AppData\\Local");
+        let dst = install_path(local);
+        assert_eq!(norm(&dst), "c:\\users\\jt\\appdata\\local\\programs\\promptpad\\promptpad.exe");
+        let roots = vec![PathBuf::from("C:\\Users\\jt\\Downloads"), PathBuf::from("C:\\Users\\jt\\AppData\\Local\\Temp\\")];
+        assert!(should_install(Path::new("C:\\Users\\jt\\Downloads\\promptpad-0.0.21.exe"), &dst, &roots));
+        assert!(should_install(Path::new("c:\\users\\JT\\downloads\\sub\\promptpad.exe"), &dst, &roots));
+        assert!(should_install(Path::new("C:\\Users\\jt\\AppData\\Local\\Temp\\x\\promptpad.exe"), &dst, &roots));
+        assert!(!should_install(Path::new("C:\\Users\\jt\\DownloadsOld\\promptpad.exe"), &dst, &roots));
+        assert!(!should_install(Path::new("D:\\tools\\promptpad.exe"), &dst, &roots));
+        assert!(!should_install(&dst, &dst, &roots));
+        assert!(!within(Path::new("C:\\x"), Path::new("")));
     }
 
     #[test]

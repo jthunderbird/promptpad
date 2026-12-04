@@ -8,6 +8,8 @@ name: release
 on:
   push:
     branches: [main]
+  # run by hand on a branch to build and test it; only main publishes a release
+  workflow_dispatch:
 
 permissions:
   contents: write
@@ -167,6 +169,7 @@ jobs:
 
   release:
     needs: [version, test, html, exe, apk]
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
