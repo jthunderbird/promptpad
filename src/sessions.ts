@@ -10,6 +10,7 @@ export interface Target {
   host: string; hostName: string; id: string; name: string; cwd: string;
   ui: string; harness?: string;
   term?: string; // empty: the session runs outside swarmroom, which cannot type into it
+  pinned?: boolean; // pinned in swarmroom's sidebar (listed first on its host)
 }
 
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]!));
@@ -22,6 +23,10 @@ function mark(t: Target): string {
   } catch { return ''; } // not swarmroom's page
 }
 const TOOL: Record<string, string> = { claude: 'Claude Code', codex: 'Codex', opencode: 'OpenCode', omp: 'omp' };
+// Like swarmroom's sidebar: green pulsing while working, amber blinking while waiting for you,
+// grey when idle, and a pin under the dot of a pinned session.
+const DOT_TITLE: Record<string, string> = { working: 'Working', waiting: 'Waiting for you', idle: 'Idle', stale: 'Not running', offline: 'Host unreachable', loggedout: 'Logged out' };
+const PIN_SVG = '<svg class="sm-pin" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 9.2v5.3" stroke="#9aa3ad" stroke-width="1.6" stroke-linecap="round"/><path d="M5 2.2h6l-.9 3.3 2.2 2.4c.3.4 0 1-.5 1H4.2c-.5 0-.8-.6-.5-1l2.2-2.4z" fill="#ef4f6b"/><ellipse cx="7" cy="3.6" rx="1.1" ry=".7" fill="#ffb3c0"/></svg>';
 const base = (p: string) => p.replace(/[\\/]+$/, '').split(/[\\/]/).pop() || p;
 
 async function targets(): Promise<Target[]> {
@@ -86,9 +91,11 @@ export function sendToSession(r: DOMRect, text: string, toast: (m: string) => vo
       if (done) return;
       const list = m.querySelector('.sm-list')!;
       if (!ts.length) { list.innerHTML = '<div class="sm-none">No sessions are running.</div>'; place(); return; }
-      list.innerHTML = ts.map((t, i) => `<button class="sm-item" data-i="${i}" ${t.term ? '' : 'disabled title="It runs outside swarmroom: open it in swarmroom to send to it"'}>
-          <span class="sm-dot ${esc(t.ui)}"></span><span class="sm-name">${mark(t)}<span>${esc(t.name)}</span></span>
-          <span class="sm-where">${esc(t.hostName)} · ${esc(base(t.cwd))}${t.term ? '' : ' · outside swarmroom'}</span></button>`).join('');
+      // in swarmroom's sidebar order (by host, pinned first), under a heading per host when there are several
+      const many = new Set(ts.map((t) => t.host)).size > 1;
+      list.innerHTML = ts.map((t, i) => `${many && (i === 0 || ts[i - 1].host !== t.host) ? `<div class="sm-host">${esc(t.hostName)}</div>` : ''}<button class="sm-item" data-i="${i}" ${t.term ? '' : 'disabled title="It runs outside swarmroom: open it in swarmroom to send to it"'}>
+          <span class="sm-dotcol"><span class="sm-dot ${esc(t.ui)}" title="${esc(DOT_TITLE[t.ui] ?? t.ui)}"></span>${t.pinned ? PIN_SVG : ''}</span><span class="sm-name">${mark(t)}<span>${esc(t.name)}</span></span>
+          <span class="sm-where">${many ? '' : `${esc(t.hostName)} · `}${esc(base(t.cwd))}${t.term ? '' : ' · outside swarmroom'}</span></button>`).join('');
       place();
       list.querySelector<HTMLButtonElement>('.sm-item:not(:disabled)')?.focus();
       list.addEventListener('click', async (e) => {
